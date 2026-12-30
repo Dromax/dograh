@@ -79,6 +79,7 @@ from api.services.pipecat.service_factory import (
     create_stt_service,
     get_llm_runtime_configuration,
     stt_uses_external_turns,
+    uses_local_gemini_turns,
 )
 from api.services.pipecat.termination_funnel_processor import (
     TerminationFunnelProcessor,
@@ -274,8 +275,14 @@ def _create_non_realtime_user_turn_stop_strategies(
     return [SpeechTimeoutUserTurnStopStrategy()]
 
 
-def _create_realtime_user_turn_config(provider: str, model: str | None = None):
-    """Return user turn strategies and optional local VAD for realtime providers."""
+def _create_realtime_user_turn_config(
+    provider: str, model: str | None = None, *, local_gemini_turns: bool = False
+):
+    """Return user turn strategies and optional local VAD for realtime providers.
+
+    ``local_gemini_turns`` means Gemini's server VAD is off and the local VAD
+    returned here opens and closes the turns.
+    """
 
     if (
         provider == ServiceProviders.OPENAI_REALTIME.value and model == "gpt-live-1"
@@ -315,6 +322,17 @@ def _create_realtime_user_turn_config(provider: str, model: str | None = None):
                 stop=[SpeechTimeoutUserTurnStopStrategy(wait_for_transcript=False)],
             ),
             SileroVADAnalyzer(params=VADParams(stop_secs=0.2)),
+        )
+
+    if local_gemini_turns and provider in {
+        ServiceProviders.GOOGLE_REALTIME.value,
+        ServiceProviders.GOOGLE_VERTEX_REALTIME.value,
+    }:
+        # Gemini still reports the barge-in itself once a turn opens. The default
+        # thresholds miss about half of one-word answers on phone audio.
+        strategies, _ = local_vad_turn_config(enable_interruptions=False)
+        return strategies, SileroVADAnalyzer(
+            params=VADParams(start_secs=0.1, stop_secs=0.2, min_volume=0.4)
         )
 
     if provider in {
@@ -1094,7 +1112,9 @@ async def _run_pipeline_impl(
         # Realtime services still need user-turn tracking even when the model
         # itself owns speech generation and interruption behavior.
         user_turn_strategies, user_vad_analyzer = _create_realtime_user_turn_config(
-            user_config.realtime.provider, user_config.realtime.model
+            user_config.realtime.provider,
+            user_config.realtime.model,
+            local_gemini_turns=uses_local_gemini_turns(user_config.realtime),
         )
     else:
         # Provider turn endings stay authoritative even when a word threshold

@@ -273,3 +273,33 @@ async def test_gemini_vertex_vad_params_survive_workflow_override(
     assert vad.end_sensitivity == EndSensitivity.END_SENSITIVITY_HIGH
     assert vad.prefix_padding_ms is None
     assert vad.silence_duration_ms == 250
+
+
+@pytest.mark.parametrize(
+    ("config_cls", "required"),
+    [
+        (GoogleRealtimeLLMConfiguration, GOOGLE_REQUIRED),
+        (GoogleVertexRealtimeLLMConfiguration, VERTEX_REQUIRED),
+    ],
+)
+def test_local_turn_detection_disables_google_vad(
+    config_cls, required, anonymous_vertex_credentials
+):
+    config = config_cls(
+        turn_detection="local", start_of_speech_sensitivity="HIGH", **required
+    )
+    service = create_realtime_llm_service(DummyUserConfig(config), _audio_config())
+
+    assert service._settings.vad.disabled is True
+    assert service._settings.vad.start_sensitivity is None
+    assert service._user_audio_preroll_secs == 0.5
+
+
+def test_turn_detection_defaults_to_google():
+    config = GoogleRealtimeLLMConfiguration(**GOOGLE_REQUIRED)
+    service = create_realtime_llm_service(DummyUserConfig(config), _audio_config())
+
+    assert config.turn_detection == "google"
+    assert service._settings.vad is None
+    with pytest.raises(ValidationError):
+        GoogleRealtimeLLMConfiguration(turn_detection="other", **GOOGLE_REQUIRED)

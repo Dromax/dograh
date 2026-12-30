@@ -1109,6 +1109,25 @@ GEMINI_LIVE_VAD_DOCS_URL = (
     "https://ai.google.dev/gemini-api/docs/live-guide#automatic-vad-configuration"
 )
 GeminiLiveVADSensitivity = Literal["HIGH", "LOW"]
+GeminiLiveTurnDetection = Literal["google", "local"]
+
+
+def _gemini_live_turn_detection_field():
+    return Field(
+        default="google",
+        description=(
+            "Who decides when the caller starts and stops speaking. Local uses "
+            "Dograh's Silero VAD, tuned to catch one-word answers such as "
+            "'yes'; the four settings below then have no effect. Not used by "
+            "gemini-live-duplex-1."
+        ),
+        json_schema_extra={
+            "option_labels": {
+                "google": "Google (server VAD)",
+                "local": "Local (Silero, short answers)",
+            },
+        },
+    )
 
 
 def _gemini_live_start_of_speech_sensitivity_field():
@@ -1150,9 +1169,9 @@ def _gemini_live_prefix_padding_ms_field():
         ge=0,
         le=10000,
         description=(
-            "Milliseconds of speech required before start-of-speech is "
-            "committed. Lower values react faster to short utterances; higher "
-            "values filter out brief noise. Leave blank to use Google's default."
+            "Milliseconds of audio kept from before speech is detected. Too low "
+            "a value can clip the start of words. Leave blank to use Google's "
+            "default."
         ),
     )
 
@@ -1199,6 +1218,7 @@ class GoogleRealtimeLLMConfiguration(BaseLLMConfiguration):
             "allow_custom_input": True,
         },
     )
+    turn_detection: GeminiLiveTurnDetection = _gemini_live_turn_detection_field()
     start_of_speech_sensitivity: GeminiLiveVADSensitivity | None = (
         _gemini_live_start_of_speech_sensitivity_field()
     )
@@ -1238,6 +1258,7 @@ class GoogleVertexRealtimeLLMConfiguration(BaseLLMConfiguration):
             "allow_custom_input": True,
         },
     )
+    turn_detection: GeminiLiveTurnDetection = _gemini_live_turn_detection_field()
     start_of_speech_sensitivity: GeminiLiveVADSensitivity | None = (
         _gemini_live_start_of_speech_sensitivity_field()
     )

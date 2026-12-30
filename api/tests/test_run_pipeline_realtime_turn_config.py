@@ -76,6 +76,34 @@ def test_gemini_vertex_realtime_uses_same_turn_config_as_gemini_live():
     assert strategies.stop[0].wait_for_transcript is False
 
 
+@pytest.mark.parametrize(
+    "provider",
+    [
+        ServiceProviders.GOOGLE_REALTIME.value,
+        ServiceProviders.GOOGLE_VERTEX_REALTIME.value,
+    ],
+)
+def test_local_gemini_turns_use_a_more_sensitive_vad(provider):
+    strategies, vad_analyzer = _create_realtime_user_turn_config(
+        provider, "gemini-live-1", local_gemini_turns=True
+    )
+
+    assert strategies.start[0]._enable_interruptions is False
+    assert isinstance(strategies.stop[0], SpeechTimeoutUserTurnStopStrategy)
+    assert vad_analyzer.params.start_secs == 0.1
+    assert vad_analyzer.params.min_volume == 0.4
+
+
+def test_local_gemini_turns_do_not_apply_to_duplex():
+    _, vad_analyzer = _create_realtime_user_turn_config(
+        ServiceProviders.GOOGLE_REALTIME.value,
+        "gemini-live-duplex-1",
+        local_gemini_turns=True,
+    )
+
+    assert vad_analyzer is None
+
+
 def test_nova_sonic_uses_local_vad_without_local_interruptions():
     strategies, vad_analyzer = _create_realtime_user_turn_config(
         ServiceProviders.AWS_NOVA_SONIC.value

@@ -1773,6 +1773,16 @@ def create_llm_service_from_provider(
         raise HTTPException(status_code=400, detail=f"Invalid LLM provider {provider}")
 
 
+# Audio replayed to Gemini when a local turn opens. Longer than pipecat's
+# automatic 0.2s so the first syllable of a one-word answer is not clipped.
+GEMINI_LOCAL_TURN_PREROLL_SECS = 0.5
+
+
+def uses_local_gemini_turns(realtime_config) -> bool:
+    """Whether Dograh's local VAD, not Google's, opens and closes the turns."""
+    return getattr(realtime_config, "turn_detection", None) == "local"
+
+
 def _gemini_live_vad_params(realtime_config):
     """Build pipecat ``GeminiVADParams`` from the Gemini Live realtime config.
 
@@ -1780,10 +1790,14 @@ def _gemini_live_vad_params(realtime_config):
     Live session keeps Google's server defaults, exactly as before these
     settings were exposed. Sensitivities are stored as ``"HIGH"``/``"LOW"``
     in the configuration schema and mapped to the ``google.genai`` enums here.
+    Local turn detection switches Google's VAD off, so the other fields are moot.
     """
     from google.genai.types import EndSensitivity, StartSensitivity
 
     from pipecat.services.google.gemini_live.llm import GeminiVADParams
+
+    if uses_local_gemini_turns(realtime_config):
+        return GeminiVADParams(disabled=True)
 
     start_sensitivity = getattr(realtime_config, "start_of_speech_sensitivity", None)
     end_sensitivity = getattr(realtime_config, "end_of_speech_sensitivity", None)
@@ -1998,6 +2012,11 @@ def create_realtime_llm_service(user_config, audio_config: "AudioConfig"):
         return DograhGeminiLiveLLMService(
             api_key=api_key,
             settings=DograhGeminiLiveLLMService.Settings(**settings_kwargs),
+            user_audio_preroll_secs=(
+                GEMINI_LOCAL_TURN_PREROLL_SECS
+                if uses_local_gemini_turns(realtime_config)
+                else None
+            ),
         )
     elif provider == ServiceProviders.GOOGLE_VERTEX_REALTIME.value:
         from api.services.pipecat.realtime.gemini_live_vertex import (
@@ -2021,6 +2040,11 @@ def create_realtime_llm_service(user_config, audio_config: "AudioConfig"):
             project_id=project_id,
             location=vertex_location,
             settings=DograhGeminiLiveVertexLLMService.Settings(**settings_kwargs),
+            user_audio_preroll_secs=(
+                GEMINI_LOCAL_TURN_PREROLL_SECS
+                if uses_local_gemini_turns(realtime_config)
+                else None
+            ),
         )
     elif provider == ServiceProviders.AZURE_REALTIME.value:
         from api.services.pipecat.realtime.azure_realtime import (
