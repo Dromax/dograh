@@ -126,6 +126,18 @@ class OpeningInputGate(FrameProcessor):
                 return
             self._frames.append((frame, direction))
 
+    async def discard_retained(self) -> None:
+        """Drop the input retained so far; later input is still retained."""
+        async with self._lock:
+            if self._frames:
+                logger.info(
+                    "Discarding {} retained opening input frames ({:.1f}s of audio)",
+                    len(self._frames),
+                    self._audio_seconds,
+                )
+                self._frames.clear()
+            self._audio_seconds = 0.0
+
     async def release(self) -> None:
         async with self._lock:
             while self._frames and not self._closed:
